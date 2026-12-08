@@ -12,13 +12,16 @@ repository.workspace = true
 # Workspace crates
 provekit-common.workspace = true
 provekit-backend-bn254 = { workspace = true, features = ["witness-generation", "parallel"] }
+provekit-prover.workspace = true
 provekit-r1cs-compiler.workspace = true
 
 # Noir language
 acir.workspace = true
+bn254_blackbox_solver.workspace = true
 nargo.workspace = true
 nargo_cli.workspace = true
 nargo_toml.workspace = true
+noir_artifact_cli.workspace = true
 noirc_driver.workspace = true
 
 # 3rd party
