@@ -70,7 +70,17 @@ impl Prover {
     pub fn size(&self) -> (usize, usize) {
         match self {
             Prover::Noir(p) => (p.r1cs.num_constraints(), p.r1cs.num_witnesses()),
-            Prover::Mavros(p) => (p.constraints_layout.size(), p.witness_layout.size()),
+            Prover::Mavros(p) => {
+                // A zero-knowledge key adds the randomizers and their gates.
+                let randomizers = p
+                    .whir_for_witness
+                    .w1_size
+                    .saturating_sub(p.witness_layout.pre_commitment_size());
+                (
+                    p.constraints_layout.size() + randomizers,
+                    p.witness_layout.size() + randomizers,
+                )
+            }
         }
     }
 

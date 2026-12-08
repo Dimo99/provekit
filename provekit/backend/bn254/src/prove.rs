@@ -4,8 +4,9 @@ use crate::solver::R1CSSolver;
 use crate::MavrosProver;
 #[cfg(all(feature = "witness-generation", not(target_arch = "wasm32")))]
 use {
-    crate::mavros_prove::MavrosR1CSProver,
+    crate::{mavros_prove::MavrosR1CSProver, witness::NUM_ALPHA_RANDOMIZERS},
     anyhow::ensure,
+    ark_ff::UniformRand,
     bn254_blackbox_solver::Bn254BlackBoxSolver,
     mavros_vm::interpreter as mavros_interpreter,
     nargo::foreign_calls::DefaultForeignCallBuilder,
@@ -344,7 +345,7 @@ fn prove_mavros_inner(
 
     let column_map = &prover.column_map;
     let num_public_inputs = prover.num_public_inputs;
-    let w1 = column_map.permute(phase1.out_wit_pre_comm.clone());
+    let mut w1 = column_map.permute(phase1.out_wit_pre_comm.clone());
     let public_inputs = if num_public_inputs == 0 {
         PublicInputs::new()
     } else {
@@ -379,6 +380,25 @@ fn prove_mavros_inner(
         "Mavros witness layout"
     );
 
+    // A zero-knowledge key has room after the VM's w1 for the randomizers.
+    let num_randomizers = prover
+        .whir_for_witness
+        .w1_size
+        .checked_sub(w1.len())
+        .context("the prover key commits fewer w1 columns than the Mavros program writes")?;
+    ensure!(
+        num_randomizers == 0 || num_randomizers == NUM_ALPHA_RANDOMIZERS,
+        "the prover key leaves {num_randomizers} w1 columns unassigned"
+    );
+    let randomizers: Vec<FieldElement> = {
+        let mut rng = ark_std::rand::thread_rng();
+        (0..num_randomizers)
+            .map(|_| FieldElement::rand(&mut rng))
+            .collect()
+    };
+    w1.extend_from_slice(&randomizers);
+    let num_witnesses = prover.witness_layout.size() + num_randomizers;
+
     log_commit_input(
         "mavros_w1_pre_commitment",
         &w1,
@@ -388,7 +408,7 @@ fn prove_mavros_inner(
         .whir_for_witness
         .commit(
             &mut merlin,
-            prover.witness_layout.size(),
+            num_witnesses,
             prover.constraints_layout.algebraic_size,
             w1,
             true,
@@ -418,7 +438,7 @@ fn prove_mavros_inner(
             .whir_for_witness
             .commit(
                 &mut merlin,
-                prover.witness_layout.size(),
+                num_witnesses,
                 prover.constraints_layout.algebraic_size,
                 w2,
                 false,
@@ -448,6 +468,7 @@ fn prove_mavros_inner(
                 prover.constraints_layout,
                 &prover.binary,
                 column_map,
+                &randomizers,
             )
             .context("While proving R1CS instance")?;
         (proof, Some(SparkQueryBatch::from(queries)))
@@ -463,6 +484,7 @@ fn prove_mavros_inner(
                 prover.constraints_layout,
                 &prover.binary,
                 column_map,
+                &randomizers,
             )
             .context("While proving R1CS instance")?;
         (proof, None)

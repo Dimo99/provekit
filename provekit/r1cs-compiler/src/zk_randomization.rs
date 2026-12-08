@@ -50,9 +50,13 @@ pub fn add_alpha_randomizers(
     }
 
     r1cs.add_witnesses(NUM_ALPHA_RANDOMIZERS);
-    let [r_1, r_2, r_3] = std::array::from_fn(|i| first + i);
-    witness_builders.extend([r_1, r_2, r_3].map(WitnessBuilder::Randomizer));
+    witness_builders.extend((first..first + NUM_ALPHA_RANDOMIZERS).map(WitnessBuilder::Randomizer));
+    add_alpha_randomizer_gates(r1cs, first);
+}
 
+/// Append the gates for randomizers in columns `first..first + 3`.
+pub(crate) fn add_alpha_randomizer_gates(r1cs: &mut R1CS<FieldElement>, first: usize) {
+    let [r_1, r_2, r_3] = std::array::from_fn(|i| first + i);
     let one = FieldElement::one();
     r1cs.add_constraint(&[(one, r_1)], &[(one, WITNESS_ONE_IDX)], &[(one, r_1)]);
     r1cs.add_constraint(&[(one, WITNESS_ONE_IDX)], &[(one, r_2)], &[(one, r_2)]);
