@@ -145,6 +145,15 @@ impl NoirCompiler {
             opt_stats.constraint_reduction_percent()
         );
 
+        // After the optimization passes, which would remove the trivial gates.
+        if witness_mode == provekit_common::WitnessCommitmentMode::ZeroKnowledge {
+            crate::add_alpha_randomizers(&mut r1cs, &mut witness_builders, &mut witness_map);
+            info!(
+                "Zero-knowledge: added {0} randomizer witnesses and {0} gates",
+                provekit_backend_bn254::witness::NUM_ALPHA_RANDOMIZERS
+            );
+        }
+
         let has_public_inputs = !acir_public_inputs_indices_set.is_empty();
         let (split_witness_builders, remapped_r1cs, remapped_witness_map, challenge_offsets) =
             WitnessBuilder::split_and_prepare_layers(

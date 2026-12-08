@@ -263,6 +263,14 @@ where
         &blinding.vector,
     );
 
+    if scheme.randomizes_alpha_evaluations() {
+        ensure!(
+            !is_exceptional_sumcheck_point(&alpha),
+            "sumcheck point has a coordinate in {{0, 1}}: the alpha evaluations would not be \
+             randomized; prove again"
+        );
+    }
+
     let (at, bt, ct) = transpose_r1cs_matrices(&r1cs);
     let alphas = multiply_transposed_by_eq_alpha(&embedding, &at, &bt, &ct, &alpha, &r1cs);
 
@@ -279,6 +287,16 @@ where
         },
         public_inputs,
     )
+}
+
+/// Whether a coordinate of `alpha` is `0` or `1`.
+///
+/// A randomizer in row `x` enters the alpha evaluations with weight
+/// `eq(x, alpha)`, which vanishes only at such points.
+pub fn is_exceptional_sumcheck_point<F: Field>(alpha: &[F]) -> bool {
+    alpha
+        .iter()
+        .any(|coordinate| coordinate.is_zero() || coordinate.is_one())
 }
 
 /// Owned inputs to the post-sumcheck proving stage ([`prove_from_alphas_ctx`]).
@@ -825,4 +843,26 @@ fn get_public_weights<F: Field + Codec, S: DuplexSpongeInterface<U = u8>>(
     let x: F = merlin.verifier_message();
 
     (x, make_public_weight(x, public_inputs_len, m))
+}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::is_exceptional_sumcheck_point,
+        ark_ff::{One, Zero},
+        whir::algebra::fields::Field64 as F,
+    };
+
+    #[test]
+    fn sumcheck_points_with_a_boolean_coordinate_are_exceptional() {
+        let generic = [F::from(2u64), F::from(3u64), -F::one()];
+        assert!(!is_exceptional_sumcheck_point(&generic));
+        for boolean in [F::zero(), F::one()] {
+            for position in 0..generic.len() {
+                let mut alpha = generic;
+                alpha[position] = boolean;
+                assert!(is_exceptional_sumcheck_point(&alpha));
+            }
+        }
+    }
 }
