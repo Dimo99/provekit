@@ -10,14 +10,14 @@ use {
     nargo_toml::{resolve_workspace_from_toml, PackageSelection},
     noirc_driver::CompileOptions,
     provekit_backend_bn254::{
-        solve_witness_vec, Bn254Field, FieldElement, NoirElement, NoirProver, Prove, ProvekitProof,
-        Prover, TranscriptSponge, Verifier, Verify,
+        solve_witness_vec, Bn254Field, FieldElement, NoirElement, NoirProofScheme, NoirProver,
+        Prove, ProvekitProof, Prover, TranscriptSponge, Verifier, Verify,
     },
     provekit_common::{
         utils::sumcheck::{multiply_transposed_by_eq_alpha, transpose_r1cs_matrices},
         FieldHash, HashConfig, WhirR1CSScheme, WitnessCommitmentMode, R1CS,
     },
-    provekit_r1cs_compiler::NoirCompiler,
+    provekit_r1cs_compiler::{MavrosCompiler, NoirCompiler},
     std::path::Path,
     whir::{
         algebra::embedding::Identity,
@@ -25,7 +25,7 @@ use {
     },
 };
 
-/// `fn main(x: Field, y: pub Field) -> pub Field`, proved for `2^10 = 1024`.
+/// `fn main(x: Field, y: pub Field) -> pub Field`, asserting `x^10 == y`.
 const POWER: &str = "../../noir-examples/power";
 
 /// The LogUp challenges, `alpha` and the three evaluations of `proof`, read
@@ -167,6 +167,56 @@ fn noir_alpha_evaluations_are_randomized() {
         .collect();
 
     for (sent, plain) in sent.into_iter().zip(plain_sums(&r1cs, &alpha, &z)) {
+        assert_ne!(sent, plain);
+    }
+}
+
+#[test]
+fn mavros_alpha_evaluations_are_randomized() {
+    let path = Path::new(POWER);
+    let scheme = MavrosCompiler::compile(
+        path.join("program.mavros"),
+        HashConfig::default(),
+        WitnessCommitmentMode::ZeroKnowledge,
+    )
+    .unwrap();
+    let NoirProofScheme::Mavros(data) = &scheme else {
+        panic!("expected a Mavros scheme");
+    };
+    let whir = &data.whir_for_witness;
+
+    let proof = Prover::from_noir_proof_scheme(scheme.clone())
+        .prove_with_toml(path.join("Prover.toml"))
+        .unwrap();
+    Verifier::from_noir_proof_scheme(scheme.clone())
+        .verify(&proof)
+        .unwrap();
+    let (challenges, alpha, sent) = read_alpha_evaluations(whir, &proof, Some(data.mavros_digest));
+
+    // The observer's witness: the VM's columns, with zeros in any column the
+    // key adds to the first commitment.
+    let inputs = [FieldElement::from(1u64), FieldElement::from(1u64)];
+    let phase1 = mavros_vm::interpreter::run_phase1(
+        &data.binary,
+        data.witness_layout,
+        data.constraints_layout,
+        &inputs,
+        None,
+    )
+    .unwrap();
+    let mut z = data.column_map.permute(phase1.out_wit_pre_comm.clone());
+    z.resize(whir.w1_size, FieldElement::from(0u64));
+    z.extend(
+        mavros_vm::interpreter::run_phase2(
+            phase1,
+            &challenges,
+            data.witness_layout,
+            data.constraints_layout,
+        )
+        .out_wit_post_comm,
+    );
+
+    for (sent, plain) in sent.into_iter().zip(plain_sums(&data.r1cs, &alpha, &z)) {
         assert_ne!(sent, plain);
     }
 }

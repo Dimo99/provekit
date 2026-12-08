@@ -4565,6 +4565,7 @@ dependencies = [
  "ark-ff",
  "bn254_blackbox_solver",
  "divan",
+ "mavros-vm",
  "nargo",
  "nargo_cli",
  "nargo_toml",
