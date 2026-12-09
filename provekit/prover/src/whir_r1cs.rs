@@ -31,7 +31,7 @@ use {
             mixed_dot,
         },
         buffer::{Buffer, BufferOps},
-        protocols::{whir::Witness as WhirWitness, zook::CommittedWitness as ZookCommittedWitness},
+        protocols::zook::CommittedWitness as ZookCommittedWitness,
         transcript::{Codec, DuplexSpongeInterface, ProverState, VerifierMessage},
     },
 };
@@ -43,8 +43,8 @@ pub struct BlindingState<P: ProofField> {
     /// `polynomial` flattened (length `4 * m_0`) and zero-padded to the
     /// blinding commitment domain — the vector actually committed.
     pub vector:     Buffer<Ext<P>>,
-    /// WHIR witness for the ext blinding commitment.
-    pub witness:    WhirWitness<Ext<P>, Identity<Ext<P>>>,
+    /// zook witness for the ext blinding commitment.
+    pub witness:    ZookCommittedWitness<Identity<Ext<P>>>,
 }
 
 pub struct WhirR1CSCommitment<P: ProofField> {
@@ -161,7 +161,7 @@ where
             let mut g_vector: Vec<Ext<P>> = g.iter().flatten().copied().collect();
             g_vector.resize(blind_len, <Ext<P>>::zero());
             let g_vector = Buffer::from(g_vector);
-            let blinding_witness = self.whir_blinding.commit(merlin, &[&g_vector]);
+            let blinding_witness = self.whir_blinding.commit(merlin, g_vector.clone());
             Some(BlindingState {
                 polynomial: g,
                 vector:     g_vector,
@@ -487,10 +487,9 @@ where
         let blinding_covector = OffsetCovector::new(blinding_weights, 0, blind_domain);
         let _ = scheme.whir_blinding.prove(
             &mut merlin,
-            &[&blinding_state.vector],
-            vec![&blinding_state.witness],
-            vec![Box::new(blinding_covector) as Box<dyn LinearForm<Ext<P>>>],
-            Buffer::from(vec![blinding_eval]),
+            blinding_state.witness,
+            &[&blinding_covector as &dyn LinearForm<Ext<P>>],
+            &[blinding_eval],
         );
     }
 

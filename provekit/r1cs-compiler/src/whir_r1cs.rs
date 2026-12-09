@@ -37,17 +37,26 @@ fn assert_configs_secure<P: FieldHash>(size: usize) {
         WitnessCommitmentMode::default(),
     )
     .unwrap();
-    let blinding = WhirR1CSScheme::<P>::new_blinding_config_for_size(size, whir::hash::SHA2);
+    let blinding = WhirR1CSScheme::<P>::new_blinding_config_for_size(
+        size,
+        whir::hash::SHA2,
+        WitnessCommitmentMode::default(),
+    )
+    .unwrap();
     witness
         .validate()
         .expect("valid witness security parameters");
     assert_eq!(witness.security().target_security_bits, 128);
-    assert!(blinding.security_level(blinding.initial_committer.num_vectors(), 1) >= 128.0);
+    blinding
+        .validate()
+        .expect("valid blinding security parameters");
+    assert_eq!(blinding.security().target_security_bits, 128);
+    assert_eq!(blinding.num_rounds(), 0);
 }
 
 #[test]
 fn commitment_configs_meet_security_target() {
-    for size in [MIN_WHIR_NUM_VARIABLES, 20] {
+    for size in [1, MIN_WHIR_NUM_VARIABLES, 20] {
         assert_configs_secure::<Bn254Field>(size);
         assert_configs_secure::<GoldilocksField>(size);
     }
