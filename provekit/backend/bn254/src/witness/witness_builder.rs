@@ -447,6 +447,9 @@ pub enum WitnessBuilder {
         #[serde(with = "serde_ark")]
         divisor: FieldElement,
     },
+    /// A uniformly random value, fresh for every proof
+    /// (witness index)
+    Randomizer(usize),
 }
 
 impl WitnessBuilder {

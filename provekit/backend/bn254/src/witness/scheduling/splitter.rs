@@ -156,6 +156,11 @@ impl<'a> WitnessSplitter<'a> {
         // invariant
         mandatory_w1.insert(0);
 
+        // Randomizers stay in w1; the balancing below could move them to w2.
+        mandatory_w1.extend(self.witness_builders.iter().enumerate().filter_map(
+            |(idx, builder)| matches!(builder, WitnessBuilder::Randomizer(_)).then_some(idx),
+        ));
+
         // Step 5: Identify free builders (not in either mandatory set)
         let mut free_builders = Vec::new();
         for idx in 0..builder_count {

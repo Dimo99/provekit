@@ -145,8 +145,9 @@ impl R1csHash {
 /// - Witness ZK follows the [`WitnessCommitmentMode`] the scheme was built
 ///   with, recorded in `whir_witness`: [`Mode::ZeroKnowledge`] (the default) is
 ///   hiding, [`Mode::Standard`] non-hiding. A hiding commitment alone is not
-///   full proof ZK — the alpha, public-input, and challenge evaluations are
-///   still sent in the clear.
+///   full proof ZK: the alpha, public-input, and challenge evaluations are sent
+///   in the clear. In zero-knowledge mode the Noir compiler adds randomizer
+///   witnesses that make the alpha evaluations uniform.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(bound = "")]
 pub struct WhirR1CSScheme<P: ProofField> {
@@ -180,6 +181,12 @@ impl<P: ProofField> WhirR1CSScheme<P> {
     /// Return the Spartan-blinding commitment domain size.
     pub fn blinding_domain_size(&self) -> usize {
         1usize << self.whir_blinding.initial_num_variables()
+    }
+
+    /// Whether the R1CS is expected to carry randomizers for the alpha
+    /// evaluations (zero-knowledge witness mode).
+    pub fn randomizes_alpha_evaluations(&self) -> bool {
+        matches!(self.whir_witness.security().mode, Mode::ZeroKnowledge)
     }
 
     /// Reject a missing or extra witness commitment before indexing

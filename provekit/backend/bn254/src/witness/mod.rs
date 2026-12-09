@@ -29,6 +29,9 @@ pub use {
 /// The index of the constant 1 witness in the R1CS instance
 pub const WITNESS_ONE_IDX: usize = 0;
 
+/// Number of randomizer witnesses, and of their gates, in zero-knowledge mode.
+pub const NUM_ALPHA_RANDOMIZERS: usize = 3;
+
 /// Compute spread(val): interleave bits of val with zeros.
 /// E.g., `0b1011` → `0b01_00_01_01`.
 pub fn compute_spread(val: u64) -> u64 {

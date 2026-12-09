@@ -14,9 +14,11 @@ mod uints;
 #[cfg(test)]
 mod whir_r1cs;
 mod witness_generator;
+mod zk_randomization;
 
 pub use {
     noir_proof_scheme::{MavrosCompiler, NoirCompiler},
     noir_to_r1cs::{noir_to_r1cs, noir_to_r1cs_with_breakdown, R1CSBreakdown},
     optimize::{optimize_r1cs, OptimizationStats},
+    zk_randomization::add_alpha_randomizers,
 };

@@ -4,19 +4,31 @@ use {
     mavros_artifacts::{Artifact, ArtifactError, ArtifactParts, R1CS as MavrosR1CS},
     noirc_artifacts::program::ProgramArtifact,
     provekit_backend_bn254::{
-        witness::WitnessBuilder, Bn254Field, MavrosColumnMap, MavrosSchemeData, NoirProofScheme,
-        NoirSchemeData, NoirWitnessGenerator, PrintAbi,
+        witness::{WitnessBuilder, NUM_ALPHA_RANDOMIZERS},
+        Bn254Field, MavrosColumnMap, MavrosSchemeData, NoirProofScheme, NoirSchemeData,
+        NoirWitnessGenerator, PrintAbi,
     },
     provekit_common::WhirR1CSScheme,
     std::{collections::HashSet, fs::File, path::Path},
     tracing::{info, instrument},
 };
 
+/// `num_randomizers` columns are left free after the pre-commitment witness.
 fn convert_mavros_r1cs_to_provekit(
     mavros_r1cs: &MavrosR1CS,
     column_map: &MavrosColumnMap,
+    num_randomizers: usize,
 ) -> provekit_common::R1CS<provekit_backend_bn254::FieldElement> {
-    let num_witnesses = mavros_r1cs.witness_layout.size();
+    let w1_size = mavros_r1cs.witness_layout.pre_commitment_size();
+    let column = |idx: usize| {
+        let column = column_map.constraint_column(idx);
+        if column < w1_size {
+            column
+        } else {
+            column + num_randomizers
+        }
+    };
+    let num_witnesses = mavros_r1cs.witness_layout.size() + num_randomizers;
     let num_constraints = mavros_r1cs.constraints.len();
 
     let total_entries: usize = mavros_r1cs
@@ -41,10 +53,7 @@ fn convert_mavros_r1cs_to_provekit(
             (&constraint.c, &mut c_buf),
         ] {
             terms.clear();
-            terms.extend(
-                src.iter()
-                    .map(|(idx, coeff)| (column_map.constraint_column(*idx), *coeff)),
-            );
+            terms.extend(src.iter().map(|(idx, coeff)| (column(*idx), *coeff)));
             canonicalize_row(&mut terms);
             dst.clear();
             dst.extend(
@@ -145,6 +154,15 @@ impl NoirCompiler {
             opt_stats.constraint_reduction_percent()
         );
 
+        // After the optimization passes, which would remove the trivial gates.
+        if witness_mode == provekit_common::WitnessCommitmentMode::ZeroKnowledge {
+            crate::add_alpha_randomizers(&mut r1cs, &mut witness_builders, &mut witness_map);
+            info!(
+                "Zero-knowledge: added {0} randomizer witnesses and {0} gates",
+                NUM_ALPHA_RANDOMIZERS
+            );
+        }
+
         let has_public_inputs = !acir_public_inputs_indices_set.is_empty();
         let (split_witness_builders, remapped_r1cs, remapped_witness_map, challenge_offsets) =
             WitnessBuilder::split_and_prepare_layers(
@@ -243,12 +261,27 @@ impl MavrosCompiler {
 
         let challenges_size = mavros_r1cs.witness_layout.challenges_size;
         let challenge_offsets: Vec<usize> = (0..challenges_size).collect();
-        let mut r1cs = convert_mavros_r1cs_to_provekit(&mavros_r1cs, &column_map);
+        let num_randomizers = match witness_mode {
+            provekit_common::WitnessCommitmentMode::ZeroKnowledge => NUM_ALPHA_RANDOMIZERS,
+            provekit_common::WitnessCommitmentMode::Standard => 0,
+        };
+        // The prover appends the gate rows after the VM's constraints.
+        ensure!(
+            mavros_r1cs.constraints.len() == mavros_r1cs.constraints_layout.size(),
+            "Mavros R1CS has {} constraints but its layout declares {}",
+            mavros_r1cs.constraints.len(),
+            mavros_r1cs.constraints_layout.size()
+        );
+        let w1_size = mavros_r1cs.witness_layout.pre_commitment_size();
+        let mut r1cs = convert_mavros_r1cs_to_provekit(&mavros_r1cs, &column_map, num_randomizers);
+        if num_randomizers > 0 {
+            crate::zk_randomization::add_alpha_randomizer_gates(&mut r1cs, w1_size);
+        }
         r1cs.num_public_inputs = num_public_inputs;
 
         let whir_for_witness = WhirR1CSScheme::<Bn254Field>::new_for_r1cs(
             &r1cs,
-            mavros_r1cs.witness_layout.pre_commitment_size(),
+            w1_size + num_randomizers,
             challenges_size,
             challenge_offsets,
             num_public_inputs > 0,

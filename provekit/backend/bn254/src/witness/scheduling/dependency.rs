@@ -74,7 +74,8 @@ impl DependencyInfo {
         match wb {
             WitnessBuilder::Constant(_)
             | WitnessBuilder::Acir(..)
-            | WitnessBuilder::Challenge(_) => vec![],
+            | WitnessBuilder::Challenge(_)
+            | WitnessBuilder::Randomizer(_) => vec![],
             WitnessBuilder::Sum(_, ops) => ops.iter().map(|SumTerm(_, idx)| *idx).collect(),
             WitnessBuilder::SumQuotient { terms, .. } => {
                 terms.iter().map(|SumTerm(_, idx)| *idx).collect()
@@ -292,6 +293,7 @@ impl DependencyInfo {
             | WitnessBuilder::Sum(idx, _)
             | WitnessBuilder::Product(idx, ..)
             | WitnessBuilder::Challenge(idx)
+            | WitnessBuilder::Randomizer(idx)
             | WitnessBuilder::IndexedLogUpDenominator(idx, ..)
             | WitnessBuilder::Inverse(idx, _)
             | WitnessBuilder::SafeInverse(idx, _)
@@ -434,6 +436,7 @@ impl DependencyInfo {
             | WitnessBuilder::Sum(..)
             | WitnessBuilder::Product(..)
             | WitnessBuilder::Challenge(..)
+            | WitnessBuilder::Randomizer(..)
             | WitnessBuilder::IndexedLogUpDenominator(..)
             | WitnessBuilder::Inverse(..)
             | WitnessBuilder::SafeInverse(..)

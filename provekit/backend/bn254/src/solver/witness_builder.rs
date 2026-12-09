@@ -15,7 +15,7 @@ use {
     acir::native_types::WitnessMap,
     anyhow::{ensure, Result},
     ark_ff::{BigInteger, Field, PrimeField},
-    ark_std::Zero,
+    ark_std::{UniformRand, Zero},
     provekit_common::{
         bigint_mod::{
             add_4limb, cmp_4limb, compute_mul_mod_carries, decompose_to_u128_limbs, divmod,
@@ -171,6 +171,9 @@ impl WitnessBuilderSolver for WitnessBuilder {
             WitnessBuilder::Challenge(witness_idx) => {
                 let challenge: FieldElement = transcript.verifier_message();
                 witness[*witness_idx] = Some(challenge);
+            }
+            WitnessBuilder::Randomizer(witness_idx) => {
+                witness[*witness_idx] = Some(FieldElement::rand(&mut ark_std::rand::thread_rng()));
             }
             WitnessBuilder::LogUpDenominator(
                 witness_idx,
