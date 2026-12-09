@@ -21,16 +21,23 @@ pub const XZ_MAGIC: [u8; 6] = [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00];
 // verifier records carry `mavros_digest`. A 3.x reader would misread the
 // changed records, so this is a major bump: keys prepared before 4.0 are
 // rejected and must be regenerated.
+//
+// 5.0: a zero-knowledge key carries three randomizer witnesses and their
+// gates, so its R1CS differs for the same circuit, and a Noir prover or
+// scheme record may hold `WitnessBuilder::Randomizer`, which a 4.x reader
+// cannot decode. A 4.x zero-knowledge key has no randomizers and would send
+// unmasked alpha evaluations, so this is a major bump: keys prepared before
+// 5.0 are rejected and must be regenerated.
 // ---------------------------------------------------------------------------
 
 pub const PROVER_FORMAT: [u8; 8] = *b"PrvKitPr";
-pub const PROVER_VERSION: (u16, u16) = (4, 0);
+pub const PROVER_VERSION: (u16, u16) = (5, 0);
 
 pub const VERIFIER_FORMAT: [u8; 8] = *b"PrvKitVr";
-pub const VERIFIER_VERSION: (u16, u16) = (4, 0);
+pub const VERIFIER_VERSION: (u16, u16) = (5, 0);
 
 pub const NOIR_PROOF_SCHEME_FORMAT: [u8; 8] = *b"NrProScm";
-pub const NOIR_PROOF_SCHEME_VERSION: (u16, u16) = (4, 0);
+pub const NOIR_PROOF_SCHEME_VERSION: (u16, u16) = (5, 0);
 
 pub const NOIR_PROOF_FORMAT: [u8; 8] = *b"NPSProof";
 pub const NOIR_PROOF_VERSION: (u16, u16) = (3, 0);
