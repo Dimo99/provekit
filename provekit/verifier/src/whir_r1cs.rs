@@ -240,14 +240,13 @@ where
         {
             let blind_domain = self.blinding_domain_size();
             let blinding_covector = OffsetCovector::new(blinding_weights, 0, blind_domain);
+            let forms = [&blinding_covector as &dyn LinearForm<Ext<P>>];
             let fc_b = self
                 .whir_blinding
-                .verify(&mut arthur, &[&blinding_commitment], &[blinding_eval])
+                .verify(&mut arthur, blinding_commitment, &forms, &[blinding_eval])
                 .map_err(|_| anyhow::anyhow!("WHIR verification failed for blinding"))?;
-            fc_b.verify(std::iter::once(
-                &blinding_covector as &dyn LinearForm<Ext<P>>,
-            ))
-            .map_err(|_| anyhow::anyhow!("WHIR final-claim check failed for blinding"))?;
+            fc_b.verify(&forms)
+                .map_err(|_| anyhow::anyhow!("WHIR final-claim check failed for blinding"))?;
         }
 
         ensure!(

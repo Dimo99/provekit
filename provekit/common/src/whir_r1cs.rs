@@ -26,7 +26,6 @@ use {
                 DecodingRegime, FoldingFactor, KneeWeight, Mode, PowBudget, RateSchedule,
                 SecuritySpec, TuningSpec,
             },
-            whir::Config as GenericWhirConfig,
             zook::ProtocolConfig as ZookConfig,
         },
         transcript,
@@ -89,9 +88,9 @@ pub const MIN_WHIR_NUM_VARIABLES: usize = 13;
 const WHIR_INITIAL_FOLDING_FACTOR: usize = 3;
 const WHIR_FOLDING_FACTOR: usize = 3;
 
-/// Domain floor for the ext blinding commitment: smallest WHIR domain valid for
-/// the folding factors (not the witness floor — `g` is only `4 * m_0` coeffs).
-const MIN_BLINDING_NUM_VARIABLES: usize = WHIR_INITIAL_FOLDING_FACTOR + WHIR_FOLDING_FACTOR;
+/// Starting log inverse rate of the blinding commitment. `g` is only `4 * m_0`
+/// coefficients, so a low rate costs little and saves queries.
+const BLINDING_LOG_INV_RATE: u32 = 4;
 
 /// Minimum sumcheck rounds, keeping the constraint-domain polynomial
 /// non-trivial.
@@ -140,13 +139,14 @@ impl R1csHash {
 ///
 /// # Zero-knowledge
 ///
-/// - Sumcheck ZK is always on: the Spartan sumcheck rounds are masked by a
-///   blinding polynomial `g`, committed separately in `whir_blinding`.
-/// - Witness ZK follows the [`WitnessCommitmentMode`] the scheme was built
-///   with, recorded in `whir_witness`: [`Mode::ZeroKnowledge`] (the default) is
-///   hiding, [`Mode::Standard`] non-hiding. A hiding commitment alone is not
-///   full proof ZK — the alpha, public-input, and challenge evaluations are
-///   still sent in the clear.
+/// - The Spartan sumcheck rounds are always masked by a blinding polynomial
+///   `g`, committed separately in `whir_blinding`.
+/// - Both commitments follow the [`WitnessCommitmentMode`] the scheme was built
+///   with: [`Mode::ZeroKnowledge`] (the default) is hiding, [`Mode::Standard`]
+///   non-hiding. In standard mode the opening of `whir_blinding` reveals `g`,
+///   so the mask hides nothing. A hiding commitment alone is not full proof ZK
+///   — the alpha, public-input, and challenge evaluations are still sent in the
+///   clear.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(bound = "")]
 pub struct WhirR1CSScheme<P: ProofField> {
@@ -160,10 +160,10 @@ pub struct WhirR1CSScheme<P: ProofField> {
     /// Base-field witness commitment, via zook. Two-stage witnesses open
     /// jointly.
     pub whir_witness:      ZookConfig<P::Embedding>,
-    /// Separate ext-field commitment to the Spartan blinding polynomial `g`;
-    /// masking the ext-valued sumcheck rounds needs ext randomness, so `g`
-    /// cannot ride on the base witness commitment.
-    pub whir_blinding:     GenericWhirConfig<Identity<Ext<P>>>,
+    /// Separate ext-field commitment to the Spartan blinding polynomial `g`,
+    /// via zook without folding rounds; masking the ext-valued sumcheck rounds
+    /// needs ext randomness, so `g` cannot ride on the base witness commitment.
+    pub whir_blinding:     ZookConfig<Identity<Ext<P>>>,
     pub r1cs_hash:         R1csHash,
     /// Hash configuration for Merkle commitments, Fiat-Shamir sponge, and
     /// public-input instance binding. Source of truth; the WHIR engine ID
@@ -179,7 +179,7 @@ impl<P: ProofField> WhirR1CSScheme<P> {
 
     /// Return the Spartan-blinding commitment domain size.
     pub fn blinding_domain_size(&self) -> usize {
-        1usize << self.whir_blinding.initial_num_variables()
+        self.whir_blinding.tuning().vector_size
     }
 
     /// Reject a missing or extra witness commitment before indexing
@@ -308,7 +308,11 @@ impl<P: FieldHash> WhirR1CSScheme<P> {
                 hash_config.engine_id(),
                 witness_mode,
             )?,
-            whir_blinding: Self::new_blinding_config_for_size(m_0, hash_config.engine_id()),
+            whir_blinding: Self::new_blinding_config_for_size(
+                m_0,
+                hash_config.engine_id(),
+                witness_mode,
+            )?,
             w1_size,
             num_challenges,
             challenge_offsets,
@@ -350,15 +354,34 @@ impl<P: FieldHash> WhirR1CSScheme<P> {
         })
     }
 
-    /// Build the WHIR config for the blinding polynomial `g`: its `4 * m_0`
-    /// cubic coefficients committed in the ext field via `Identity`.
+    /// Build the zook config for the blinding polynomial `g`: its `4 * m_0`
+    /// cubic coefficients committed in the ext field via `Identity`. `g` is
+    /// short, so the plan has no folding rounds and opens through zook's
+    /// non-succinct basecase.
     pub fn new_blinding_config_for_size(
         m_0: usize,
         hash_id: EngineId,
-    ) -> GenericWhirConfig<Identity<Ext<P>>> {
+        witness_mode: WitnessCommitmentMode,
+    ) -> anyhow::Result<ZookConfig<Identity<Ext<P>>>> {
         P::register();
-        let nv_blind = next_power_of_two(4 * m_0).max(MIN_BLINDING_NUM_VARIABLES);
-        GenericWhirConfig::<Identity<Ext<P>>>::new(1 << nv_blind, &whir_protocol_params(hash_id, 1))
+        let nv = next_power_of_two(4 * m_0);
+        let security = SecuritySpec {
+            mode: witness_mode.into(),
+            decoding_regime: DecodingRegime::Johnson,
+            target_security_bits: WHIR_SECURITY_BITS,
+            pow_budget: PowBudget::per_slot(WHIR_POW_BITS),
+            hash_id,
+        };
+        let tuning = TuningSpec {
+            vector_size:           1 << nv,
+            starting_log_inv_rate: BLINDING_LOG_INV_RATE,
+            // A folding factor of `nv` leaves no room for a round.
+            folding_factor:        FoldingFactor::Constant(nv.max(1)),
+            rate_schedule:         RateSchedule::Stepping,
+        };
+        ZookConfig::<Identity<Ext<P>>>::derive(security, tuning).map_err(|e| {
+            anyhow::anyhow!("zook blinding config derivation failed at {nv} variables: {e}")
+        })
     }
 }
 
