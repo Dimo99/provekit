@@ -106,6 +106,28 @@ pub fn solve_linear_system(
     Some(rhs)
 }
 
+/// Rank of `matrix` (rows of equal length) by Gaussian elimination.
+pub fn rank(mut matrix: Vec<Vec<FieldElement>>) -> usize {
+    let cols = matrix.first().map_or(0, Vec::len);
+    let mut rank = 0;
+    for col in 0..cols {
+        let Some(pivot) = (rank..matrix.len()).find(|&row| !matrix[row][col].is_zero()) else {
+            continue;
+        };
+        matrix.swap(rank, pivot);
+        let inverse = matrix[rank][col].inverse().expect("non-zero pivot");
+        for row in rank + 1..matrix.len() {
+            let factor = matrix[row][col] * inverse;
+            let pivot_row = matrix[rank].clone();
+            for (entry, pivot_entry) in matrix[row].iter_mut().zip(pivot_row).skip(col) {
+                *entry -= factor * pivot_entry;
+            }
+        }
+        rank += 1;
+    }
+    rank
+}
+
 /// A compiled circuit with its keys and one satisfying input.
 pub struct Setup {
     scheme:       NoirProofScheme,

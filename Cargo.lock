@@ -4563,6 +4563,7 @@ dependencies = [
  "acir",
  "anyhow",
  "ark-ff",
+ "ark-std",
  "bn254_blackbox_solver",
  "divan",
  "nargo",
